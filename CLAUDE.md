@@ -97,18 +97,21 @@ Run `ruff check .` and `python -m pytest` before saying a change is done.
 
 Functional requirements, QA notes and functional decisions live in the team vault, the private
 repo `OpenFoundationRenewableOperationGrids/rada-vault`. Each person clones it where they like and
-records the path in their own `~/.claude/CLAUDE.md`; `<vault>` below means that clone. The vault's
-own `CLAUDE.md` explains its layout, but sessions started here don't load it.
+records the path in their own `~/.claude/CLAUDE.md`; `<vault>` below means that clone. If no path
+is recorded, ask before touching the vault. Sessions started here don't load the vault's own
+`CLAUDE.md`.
 
 - Never create, edit, move, rename or delete anything under `<vault>/functional/`. Only non-code
   Claude agents (Anna's or Christian's) maintain it. Anna is the functional owner.
-- Before planning a story, read `<vault>/functional/requirements/<story>.md` (e.g. `BE-06.md`).
-- Before opening a PR, check the related notes in `<vault>/functional/qa/` (test plans, defects).
+- Before planning a story, read `<vault>/functional/requirements/<story>.md` (e.g. `BE-06.md`). If
+  it doesn't exist, say so and plan from the issue and `SPEC.md`.
+- Before opening a PR, check `<vault>/functional/qa/test-plans/<story>.md` and any open defect in
+  `<vault>/functional/qa/defects/` with `story: <story>`.
 - Put questions, functional gaps and any change `functional/` needs only in
-  `<vault>/inbox/functional-questions.md`, with the story ID, the date and which agent wrote it
-  (`claude-code/<person>`).
-- If a requirement contradicts the code, `SPEC.md` or a recorded decision, say so. Don't work
-  around it.
-- Ticket notes in `<vault>/Tickets/` stay writable and keep following the vault's `CLAUDE.md`,
-  including the update before every `/compact`. Link notes by their full path
+  `<vault>/inbox/functional-questions.md`, using the entry format at the top of that file (story
+  ID, date, `claude-code/<person>`). Never edit or delete an existing entry.
+- If a requirement contradicts the code, `SPEC.md` or a recorded decision, tell the developer and
+  add an inbox entry. Don't work around it.
+- Ticket notes in `<vault>/Tickets/` stay writable. Before writing one, read `<vault>/CLAUDE.md`
+  and follow it, including the update before every `/compact`. Link notes by their full path
   (`[[Tickets/BE-03]]`).
