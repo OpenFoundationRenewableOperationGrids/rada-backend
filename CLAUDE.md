@@ -92,3 +92,23 @@ Run `ruff check .` and `python -m pytest` before saying a change is done.
   `docs/MIGRATIONS.md` and are carried out by a person.
 - Documentation is English first, then French (`*[Français ci-dessous]*` pattern). Mermaid diagrams
   use `flowchart`, `<br>` in labels, and black node text (`classDef default color:#000`).
+
+## Functional vault
+
+Functional requirements, QA notes and functional decisions live in the team vault, the private
+repo `OpenFoundationRenewableOperationGrids/rada-vault`. Each person clones it where they like and
+records the path in their own `~/.claude/CLAUDE.md`; `<vault>` below means that clone. The vault's
+own `CLAUDE.md` explains its layout, but sessions started here don't load it.
+
+- Never create, edit, move, rename or delete anything under `<vault>/functional/`. Only non-code
+  Claude agents (Anna's or Christian's) maintain it. Anna is the functional owner.
+- Before planning a story, read `<vault>/functional/requirements/<story>.md` (e.g. `BE-06.md`).
+- Before opening a PR, check the related notes in `<vault>/functional/qa/` (test plans, defects).
+- Put questions, functional gaps and any change `functional/` needs only in
+  `<vault>/inbox/functional-questions.md`, with the story ID, the date and which agent wrote it
+  (`claude-code/<person>`).
+- If a requirement contradicts the code, `SPEC.md` or a recorded decision, say so. Don't work
+  around it.
+- Ticket notes in `<vault>/Tickets/` stay writable and keep following the vault's `CLAUDE.md`,
+  including the update before every `/compact`. Link notes by their full path
+  (`[[Tickets/BE-03]]`).
