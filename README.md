@@ -488,7 +488,7 @@ Streams a plain-text response token by token via `StreamingResponse`. Returns `5
 
 Full details, including the sign-in API contract (C1), are in [docs/AUTH.md](docs/AUTH.md).
 
-- **People** sign in with an email and a password (`POST /auth/login` sets an httpOnly, Secure session cookie; native apps use `POST /auth/token` and send `Authorization: Bearer`). Each account is **admin** (reads and changes configuration, manages users and keys) or **viewer** (reads only). Passwords are hashed with Argon2 (pwdlib) and must be at least 15 characters, with no composition rules. Repeated failed sign-ins are slowed down (429).
+- **People** sign in with an email and a password (`POST /auth/login` sets an httpOnly, Secure session cookie; native apps use `POST /auth/token` and send `Authorization: Bearer`). Each account is **admin** (reads and changes configuration, manages users and keys) or **viewer** (reads only). Passwords are hashed with Argon2 (pwdlib) and must be at least 15 characters, with no composition rules. Repeated failed sign-ins are slowed down (429), counted per email and client address, so failures from elsewhere never lock the owner out.
 - **Machines** use named API keys in the `X-API-Key` header, created by an administrator (`POST /api-keys`), stored hashed, shown once and revocable one by one. Scopes: `ingest` (posts telemetry/measurements; the bridge), `export` (reads data), `admin`.
 - **First run:** `GET /auth/setup-status` says whether the installation has no user yet; `POST /auth/setup` creates the first administrator, once. No default password or key is shipped.
 - **Legacy key:** the MVP's single `API_KEY` is still accepted, with full access, until the front end and the bridge have switched. It is removed before the release (BE-09).
@@ -520,7 +520,7 @@ Key variables:
 | `COOKIE_SECURE` | `true` by default; `false` only for local http |
 | `CORS_ORIGINS` | Front-end origins, comma-separated (default `http://localhost:3000`) |
 | `SETUP_TOKEN` | Optional: `POST /auth/setup` then needs it in `X-Setup-Token` |
-| `FORWARDED_ALLOW_IPS` | uvicorn: trust Traefik's `X-Forwarded-For`, so failed sign-ins are counted per client |
+| `FORWARDED_ALLOW_IPS` | uvicorn: trust `X-Forwarded-For` from Traefik and the front-end container (IPs or a CIDR network, not names), so failed sign-ins are counted per client. See docs/AUTH.md §3 |
 | `API_KEY` | **Deprecated.** The MVP's single shared key; removed in BE-09 |
 | `ENVIRONMENT` | `development` / `production` — controls Swagger docs visibility |
 | `SIMULATOR_INTERVAL_SEC` | Interval (seconds) between simulated telemetry posts |

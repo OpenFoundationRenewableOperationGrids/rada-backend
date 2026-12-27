@@ -1,8 +1,8 @@
 """
 auth/throttle.py
 
-Slows down repeated failed sign-ins. Each key (an email, a client address)
-gets a few free failures; after that it must wait before the next attempt,
+Slows down repeated failed sign-ins. Each key (an email from one client
+address, a client address) gets a few free failures; after that it must wait before the next attempt,
 twice as long after each new failure, up to 15 minutes. A quiet period of
 15 minutes forgets the failures. A blocked attempt answers 429 with
 Retry-After instead of sleeping, so no worker is held.
@@ -77,12 +77,20 @@ class LoginThrottle:
             del self._entries[key]
 
 
-# Per account: 5 free failures. Per client address: 30, for password spraying
-# across many accounts (needs uvicorn --proxy-headers behind Traefik, see docs/AUTH.md).
-by_email = LoginThrottle(free_failures=5)
+# Per (email, client address) pair: 5 free failures. Counting the account
+# alone would let anyone who knows an email lock its owner out (BE-17): the
+# owner, signing in from their own address, is not slowed down by failures
+# from another one. Per client address: 30, against password spraying across
+# many accounts. Both need the real client address behind Traefik and the
+# front end's proxy: FORWARDED_ALLOW_IPS, docs/AUTH.md §3.
+by_account = LoginThrottle(free_failures=5)
 by_client = LoginThrottle(free_failures=30)
 
 
+def account_key(email: str, client: str) -> str:
+    return f"{email}|{client}"
+
+
 def reset_all() -> None:
-    by_email.reset()
+    by_account.reset()
     by_client.reset()
