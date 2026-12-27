@@ -8,8 +8,11 @@ single API_KEY still accepted until BE-09.
 """
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import select
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
+import main
 import models
 from auth import config, security, throttle
 from auth.throttle import LoginThrottle
@@ -230,18 +233,85 @@ def test_password_rules_accept_long_passphrases_without_composition_rules(passwo
 
 # --- Slowing down failed sign-ins ---
 
+WRONG_ADMIN = {"email": ADMIN_EMAIL, "password": "definitely not the password"}
+RIGHT_ADMIN = {"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD}
+
+
+def client_at(address, app=main.app):
+    """A test client whose requests come from this address."""
+    return TestClient(app, base_url="https://testserver", client=(address, 50000))
+
+
 def test_repeated_failures_are_slowed_down(client):
     setup_admin(client)
     client.cookies.clear()
-    wrong = {"email": ADMIN_EMAIL, "password": "definitely not the password"}
 
-    for _ in range(throttle.by_email.free_failures):
-        assert client.post("/auth/login", json=wrong).status_code == 401
-    client.post("/auth/login", json=wrong)  # one more failure: the account must now wait
+    for _ in range(throttle.by_account.free_failures):
+        assert client.post("/auth/login", json=WRONG_ADMIN).status_code == 401
+    client.post("/auth/login", json=WRONG_ADMIN)  # one more failure: this email, from this address, must now wait
 
-    blocked = client.post("/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD})
+    blocked = client.post("/auth/login", json=RIGHT_ADMIN)
     assert blocked.status_code == 429
     assert int(blocked.headers["Retry-After"]) >= 1
+
+
+def test_failures_from_one_address_do_not_lock_the_owner_out(client):
+    setup_admin(client)
+    attacker, owner = client_at("203.0.113.10"), client_at("198.51.100.20")
+
+    for _ in range(throttle.by_account.free_failures + 1):
+        attacker.post("/auth/login", json=WRONG_ADMIN)
+    assert attacker.post("/auth/login", json=RIGHT_ADMIN).status_code == 429
+
+    assert owner.post("/auth/login", json=RIGHT_ADMIN).status_code == 200
+    assert owner.post("/auth/token", json=RIGHT_ADMIN).status_code == 200
+
+
+def test_one_address_spraying_many_accounts_is_still_slowed_down(client):
+    setup_admin(client)
+    sprayer = client_at("203.0.113.10")
+
+    for n in range(throttle.by_client.free_failures + 1):
+        sprayer.post("/auth/login", json={"email": f"user{n}@example.org", "password": "a guessed passphrase"})
+
+    assert sprayer.post("/auth/login", json=RIGHT_ADMIN).status_code == 429
+    assert client_at("198.51.100.20").post("/auth/login", json=RIGHT_ADMIN).status_code == 200
+
+
+# Preprod: browser -> Traefik (172.30.0.2) -> front end's Next.js server
+# (172.30.0.5) -> API, with FORWARDED_ALLOW_IPS trusting their network.
+FRONT_END, TRAEFIK, PROXY_NETWORK = "172.30.0.5", "172.30.0.2", "172.30.0.0/24"
+
+
+def via_front_end(browser_address):
+    """Headers the front end sends on /auth/login: the X-Forwarded-For it got
+    from Traefik, with Traefik's address appended."""
+    return {"X-Forwarded-For": f"{browser_address}, {TRAEFIK}"}
+
+
+def test_users_behind_the_front_end_proxy_are_counted_under_their_own_address(client):
+    setup_admin(client)
+    front_end = client_at(FRONT_END, app=ProxyHeadersMiddleware(main.app, trusted_hosts=PROXY_NETWORK))
+
+    for n in range(throttle.by_client.free_failures + 1):
+        front_end.post("/auth/login", headers=via_front_end("203.0.113.10"),
+                       json={"email": f"user{n}@example.org", "password": "a guessed passphrase"})
+    assert front_end.post("/auth/login", headers=via_front_end("203.0.113.10"), json=RIGHT_ADMIN).status_code == 429
+
+    # Another browser, through the same front-end container, is not slowed down
+    response = front_end.post("/auth/login", headers=via_front_end("198.51.100.20"), json=RIGHT_ADMIN)
+    assert response.status_code == 200
+
+
+def test_x_forwarded_for_from_an_untrusted_caller_is_ignored(client):
+    setup_admin(client)
+    outsider = client_at("203.0.113.10", app=ProxyHeadersMiddleware(main.app, trusted_hosts=PROXY_NETWORK))
+
+    for n in range(throttle.by_account.free_failures + 1):
+        # A new forged address on every attempt must not reset the count
+        outsider.post("/auth/login", headers={"X-Forwarded-For": f"198.51.100.{n}"}, json=WRONG_ADMIN)
+
+    assert outsider.post("/auth/login", headers={"X-Forwarded-For": "192.0.2.1"}, json=RIGHT_ADMIN).status_code == 429
 
 
 def test_throttle_delay_doubles_and_is_forgotten():

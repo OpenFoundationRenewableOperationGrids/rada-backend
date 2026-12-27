@@ -161,8 +161,16 @@ def _clear_session_cookie(response: Response) -> None:
 
 def _authenticate(db: Session, request: Request, credentials: Credentials) -> AppUser:
     """The user these credentials sign in, or 401/429. The same message for an
-    unknown email, a wrong password and a deactivated account."""
-    keys = ((throttle.by_email, f"email:{credentials.email}"), (throttle.by_client, _client_address(request)))
+    unknown email, a wrong password and a deactivated account.
+
+    The client address is the real caller's, behind Traefik and the front
+    end's server-side proxy, when FORWARDED_ALLOW_IPS trusts both (uvicorn
+    rewrites it from X-Forwarded-For, docs/AUTH.md §3)."""
+    client = _client_address(request)
+    keys = (
+        (throttle.by_account, throttle.account_key(credentials.email, client)),
+        (throttle.by_client, client),
+    )
     wait = max(limiter.retry_after(key) for limiter, key in keys)
     if wait > 0:
         raise HTTPException(
@@ -178,7 +186,7 @@ def _authenticate(db: Session, request: Request, credentials: Credentials) -> Ap
             limiter.record_failure(key)
         raise unauthorized(INVALID_CREDENTIALS)
 
-    throttle.by_email.record_success(keys[0][1])
+    throttle.by_account.record_success(keys[0][1])
     if new_hash:
         user.password_hash = new_hash
     user.last_login_at = _now()
